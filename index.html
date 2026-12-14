@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoare 邏輯實驗室 Hoare Logic Lab</title>
+<style>
+:root{--bg:#10131f;--card:#1b1f33;--ink:#eef0ff;--mut:#a7abd0;--acc:#7dd3fc;--acc2:#fbbf24;--ok:#34d399;--bad:#fb7185;--line:#2e3357}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:radial-gradient(1000px 500px at 15% -10%,#1d3a4a,var(--bg));color:var(--ink);line-height:1.55}
+header,main,footer{max-width:980px;margin:auto;padding:16px}h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.15rem;color:var(--acc);margin:.2em 0 .5em}
+.sub,.mut{color:var(--mut)}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+label{display:block;font-size:.9rem;color:var(--mut);margin:.6em 0 .25em}
+input,select,textarea{width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:#12152a;color:var(--ink);font-size:1rem;font-family:ui-monospace,monospace}
+textarea{min-height:170px}button{background:var(--acc);color:#082f49;border:0;border-radius:9px;padding:9px 14px;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.alt{background:#2a2f52;color:var(--ink);border:1px solid var(--line)}button:active{transform:translateY(1px)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.chip{background:#2a2f52;border:1px solid var(--line);color:var(--ink);font-weight:400;font-size:.9rem}
+.out{background:#12152a;border:1px solid var(--line);border-radius:10px;padding:12px;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,monospace;font-size:.92rem;min-height:2.6em}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--acc2)}
+.vc{border:1px solid var(--line);border-left:5px solid var(--mut);border-radius:9px;padding:10px;margin:8px 0;background:#141834;font-family:ui-monospace,monospace;font-size:.9rem;word-break:break-word}
+.vc.proved{border-left-color:var(--ok)}.vc.refuted{border-left-color:var(--bad)}.vc.unknown{border-left-color:var(--acc2)}
+.badge{font-weight:700}.proved .badge{color:var(--ok)}.refuted .badge{color:var(--bad)}.unknown .badge{color:var(--acc2)}
+canvas{width:100%;height:auto;background:#12152a;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:.88rem;font-family:ui-monospace,monospace}th,td{border:1px solid var(--line);padding:5px 8px;text-align:left}th{background:#232850}
+footer{color:var(--mut);font-size:.88rem}code{background:#12152a;padding:1px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<header>
+<h1>🧪 Hoare 邏輯實驗室</h1>
+<p class="sub">Hoare Logic Lab — 為小型命令式語言自動產生最弱前置條件（weakest precondition, WP）、迴圈不變量驗證條件（VC），並用 Fourier–Motzkin 消去法 discharge 線性算術 VC。全部在本機執行。</p>
+</header>
+<main>
+<section class="card">
+<h2>程式與規格 {P} 程式 {Q}</h2>
+<div class="row" id="examples"></div>
+<label for="pre">前置條件 P（斷言）</label><input id="pre">
+<label for="code">程式</label><textarea id="code" spellcheck="false"></textarea>
+<label for="post">後置條件 Q（斷言）</label><input id="post">
+<p class="mut">語言：<code>x := 運算式</code>、<code>a[i] := 運算式</code>、<code>skip</code>、<code>if 條件 then … else … end</code>、<code>while 條件 invariant {斷言} do … end</code>、<code>assert {斷言}</code>，敘述以 <code>;</code> 分隔。斷言支援 <code>&amp;&amp; || ! -&gt; == != &lt;= &gt;= &lt; &gt;</code>、<code>true/false</code> 與 <code>forall i, …</code>。迴圈必須自己提供不變量——自動推論不變量是未解難題，本工具誠實要求你寫出來。</p>
+<div class="row"><button id="btnAnalyze">產生 WP 與 VC 並證明</button></div>
+<div class="out" id="wpOut">選範例後按上方按鈕。</div>
+<div id="vcs"></div>
+<p class="mut">VC 證明器處理<strong>線性整數算術</strong>：把 VC 否定後轉 DNF，每個合取用 Fourier–Motzkin 消去判可行性（嚴格不等式以整數性收緊，如 x &lt; 3 ⇒ x ≤ 2）。非線性項（x*x）與陣列讀取 a[i] 被當作不透明原子；量詞斷言回報「未知」。「未知」≠「錯誤」——只是這個證明器證不出來。被反駁時會搜尋小整數反例給你看。</p>
+</section>
+
+<section class="card">
+<h2>具體執行（對照用）</h2>
+<label for="init">初始狀態，例：x=3, y=7, a=[5,1,4]</label><input id="init" value="x=3, y=7">
+<div class="row"><button id="btnRun" class="alt">執行程式</button></div>
+<div class="out" id="runOut">執行會逐步記錄狀態；assert 失敗或步數超過上限會明說。</div>
+<canvas id="traceCanvas" width="920" height="260" aria-label="變數隨步驟變化圖"></canvas>
+<p class="mut">上圖：每個純量變數隨執行步驟的值。具體執行只能測有限案例；上方 VC 證明才是對所有輸入的保證（在不變量與證明器能力範圍內）。</p>
+</section>
+
+<section class="card">
+<h2>WP 規則速覽</h2>
+<p><code>wp(x := e, Q) = Q[e/x]</code>（陣列賦值用 if-then-else 表達式代換：<code>a[i] := e</code> 後的 <code>a[t]</code> 變成 <code>t==i ? e : a[t]</code>）；序列由後往前複合；<code>wp(if c then S else T, Q) = (c → wp(S,Q)) ∧ (¬c → wp(T,Q))</code>；迴圈 <code>wp(while c invariant I do S, Q) = I</code>，並產生側 VC：不變量保持 <code>I ∧ c → wp(S, I)</code> 與離開迴圈 <code>I ∧ ¬c → Q</code>。最後檢查主 VC <code>P → wp(程式, Q)</code>（含不變量建立）。注意這證明的是<strong>部分正確性</strong>：程式若終止則 Q 成立；終止性需要另外的 variant 論證，本工具不假裝證明它。</p>
+</section>
+</main>
+<footer><p>免責聲明：本站為非營利教育用途的教學工具，僅供學習 Hoare 邏輯與程式驗證概念；證明器能力有限（線性算術、需手寫不變量、部分正確性），結果不應作為正式軟體驗證依據。</p></footer>
+<script>
+'use strict';
+/* ===== tokenizer / parsers ===== */
+function tokenize(s){const t=[];let i=0;s=String(s);
+ while(i<s.length){const c=s[i];if(/\s/.test(c)){i++;continue;}
+  const two=s.slice(i,i+2);
+  if([':=','==','!=','<=','>=','&&','||','->'].includes(two)){t.push({k:two});i+=2;continue;}
+  if(/[0-9]/.test(c)){let j=i;while(j<s.length&&/[0-9]/.test(s[j]))j++;t.push({k:'num',v:parseInt(s.slice(i,j),10)});i=j;continue;}
+  if(/[A-Za-z_]/.test(c)){let j=i;while(j<s.length&&/[A-Za-z0-9_]/.test(s[j]))j++;t.push({k:'id',v:s.slice(i,j)});i=j;continue;}
+  if('+-*/%()[]{};,<>!'.includes(c)){t.push({k:c});i++;continue;}
+  throw new Error('無法辨識的字元: '+c);}
+ t.push({k:'eof'});return t;}
+function Parser(toks){this.t=toks;this.p=0;}
+Parser.prototype.peek=function(){return this.t[this.p];};
+Parser.prototype.next=function(){return this.t[this.p++];};
+Parser.prototype.expect=function(k){const x=this.next();if(x.k!==k)throw new Error('預期 '+k+'，得到 '+(x.v||x.k));return x;};
+Parser.prototype.accept=function(k){if(this.peek().k===k){this.p++;return true;}return false;};
+Parser.prototype.acceptId=function(w){const x=this.peek();if(x.k==='id'&&x.v===w){this.p++;return true;}return false;};
+/* expressions: + - * / % unary- atoms, a[i] */
+Parser.prototype.expr=function(){let l=this.term();
+ while(this.peek().k==='+'||this.peek().k==='-'){const op=this.next().k;l={t:'bin',op,a:l,b:this.term()};}
+ return l;};
+Parser.prototype.term=function(){let l=this.factor();
+ while(['*','/','%'].includes(this.peek().k)){const op=this.next().k;l={t:'bin',op,a:l,b:this.factor()};}
+ return l;};
+Parser.prototype.factor=function(){if(this.accept('-'))return{t:'neg',a:this.factor()};
+ if(this.accept('+'))return this.factor();return this.atom();};
+Parser.prototype.atom=function(){const x=this.next();
+ if(x.k==='num')return{t:'num',v:x.v};
+ if(x.k==='('){const e=this.expr();this.expect(')');return e;}
+ if(x.k==='id'){if(this.accept('[')){const idx=this.expr();this.expect(']');return{t:'read',arr:x.v,idx};}
+  return{t:'var',name:x.v};}
+ throw new Error('運算式意外的符號: '+(x.v||x.k));};
+/* assertions: -> || && ! comparisons forall */
+Parser.prototype.assertion=function(){let l=this.assertOr();
+ if(this.accept('->'))return{t:'imp',a:l,b:this.assertion()};return l;};
+Parser.prototype.assertOr=function(){let l=this.assertAnd();
+ while(this.accept('||'))l={t:'or',a:l,b:this.assertAnd()};return l;};
+Parser.prototype.assertAnd=function(){let l=this.assertUnary();
+ while(this.accept('&&'))l={t:'and',a:l,b:this.assertUnary()};return l;};
+Parser.prototype.assertUnary=function(){
+ if(this.accept('!'))return{t:'not',a:this.assertUnary()};
+ const x=this.peek();
+ if(x.k==='id'&&x.v==='forall'){this.next();const v=this.expect('id').v;this.expect(',');
+   return{t:'forall',var:v,body:this.assertion()};}
+ if(x.k==='id'&&(x.v==='true'||x.v==='false')){this.next();return{t:x.v};}
+ if(x.k==='('){/* could be parenthesized assertion or expr comparison: try assertion */
+   const save=this.p;try{this.next();const a=this.assertion();this.expect(')');
+     if(['==','!=','<=','>=','<','>'].includes(this.peek().k))throw new Error('是比較式');
+     return a;}catch(e){this.p=save;}}
+ const l=this.expr();const op=this.next().k;
+ if(!['==','!=','<=','>=','<','>'].includes(op))throw new Error('斷言需要比較運算子，得到 '+op);
+ return{t:'cmp',op,a:l,b:this.expr()};}
+/* statements */
+Parser.prototype.program=function(){const s=this.seq([]);this.expect('eof');return s;};
+Parser.prototype.seq=function(stops){const out=[this.stmt()];
+ while(this.accept(';')){const x=this.peek();
+   if(x.k==='eof'||(x.k==='id'&&stops.includes(x.v)))break;
+   out.push(this.stmt());}
+ return out.length===1?out[0]:{t:'seq',body:out};};
+Parser.prototype.stmt=function(){const x=this.peek();
+ if(x.k==='id'&&x.v==='skip'){this.next();return{t:'skip'};}
+ if(x.k==='id'&&x.v==='assert'){this.next();this.expect('{');const a=this.assertion();this.expect('}');
+   return{t:'assert',a};}
+ if(x.k==='id'&&x.v==='if'){this.next();const c=this.assertion();
+   if(!this.acceptId('then'))throw new Error('if 後需要 then');
+   const then=this.seq(['else','end']);let els={t:'skip'};
+   if(this.acceptId('else'))els=this.seq(['end']);
+   if(!this.acceptId('end'))throw new Error('if 需要 end');
+   return{t:'if',c,then,else:els};}
+ if(x.k==='id'&&x.v==='while'){this.next();const c=this.assertion();let inv=null;
+   if(this.acceptId('invariant')){this.expect('{');inv=this.assertion();this.expect('}');}
+   if(!this.acceptId('do'))throw new Error('while 需要 do');
+   const body=this.seq(['end']);
+   if(!this.acceptId('end'))throw new Error('while 需要 end');
+   return{t:'while',c,inv,body};}
+ if(x.k==='id'){const name=this.next().v;
+   if(this.accept('[')){const idx=this.expr();this.expect(']');this.expect(':=');const e=this.expr();
+     return{t:'astore',arr:name,idx,e};}
+   this.expect(':=');return{t:'assign',name,e:this.expr()};}
+ throw new Error('敘述意外的符號: '+(x.v||x.k));};
+function parseProgram(s){return new Parser(tokenize(s)).program();}
+function parseAssertion(s){const p=new Parser(tokenize(s));const a=p.assertion();p.expect('eof');return a;}
+function parseExpr(s){const p=new Parser(tokenize(s));const e=p.expr();p.expect('eof');return e;}
+/* ===== pretty printing ===== */
+function pe(e,ctx){ctx=ctx||0;let s,pr=9;
+ if(e.t==='num')s=String(e.v);else if(e.t==='var')s=e.name;
+ else if(e.t==='read')s=e.arr+'['+pe(e.idx)+']';
+ else if(e.t==='neg'){pr=3;s='-'+pe(e.a,3);}
+ else if(e.t==='ite'){pr=0;s='('+pa(e.c)+' ? '+pe(e.a)+' : '+pe(e.b)+')';}
+ else{pr=(e.op==='+'||e.op==='-')?1:2;s=pe(e.a,pr)+(e.op==='-'||e.op==='/'||e.op==='%'?' '+e.op+' ':' '+e.op+' ')+pe(e.b,pr+1);}
+ return pr<ctx?'('+s+')':s;}
+function pa(a,ctx){ctx=ctx||0;let s,pr=9;
+ if(a.t==='true'||a.t==='false')s=a.t;
+ else if(a.t==='cmp')s=pe(a.a)+' '+a.op+' '+pe(a.b);
+ else if(a.t==='not'){pr=4;s='!('+pa(a.a)+')';}
+ else if(a.t==='forall'){pr=0;s='forall '+a.var+', '+pa(a.body);}
+ else if(a.t==='unknown'){pr=9;s='?未知('+a.why+')';}
+ else{pr=a.t==='imp'?1:a.t==='or'?2:3;const sym={imp:'->',or:'||',and:'&&'}[a.t];
+   s=pa(a.a,pr+ (a.t==='imp'?1:0))+' '+sym+' '+pa(a.b,pr+(a.t==='imp'?0:1));}
+ return pr<ctx?'('+s+')':s;}
+/* ===== substitution & simplification ===== */
+function substExpr(e,name,repl){ /* scalar var substitution */
+ if(e.t==='var')return e.name===name?repl:e;
+ if(e.t==='read')return{t:'read',arr:e.arr,idx:substExpr(e.idx,name,repl)};
+ if(e.t==='neg')return{t:'neg',a:substExpr(e.a,name,repl)};
+ if(e.t==='bin')return{t:'bin',op:e.op,a:substExpr(e.a,name,repl),b:substExpr(e.b,name,repl)};
+ if(e.t==='ite')return{t:'ite',c:substAssert(e.c,name,repl),a:substExpr(e.a,name,repl),b:substExpr(e.b,name,repl)};
+ return e;}
+function substAssert(a,name,repl){
+ if(a.t==='cmp')return{t:'cmp',op:a.op,a:substExpr(a.a,name,repl),b:substExpr(a.b,name,repl)};
+ if(a.t==='not')return{t:'not',a:substAssert(a.a,name,repl)};
+ if(a.t==='forall')return a.var===name?a:{t:'forall',var:a.var,body:substAssert(a.body,name,repl)};
+ if(a.a&&a.b)return{t:a.t,a:substAssert(a.a,name,repl),b:substAssert(a.b,name,repl)};
+ return a;}
+function substArrayExpr(e,arr,idx,val){ /* a[idx]:=val : replace reads of arr */
+ if(e.t==='read'){const i2=substArrayExpr(e.idx,arr,idx,val);
+   if(e.arr!==arr)return{t:'read',arr:e.arr,idx:i2};
+   return simplifyExpr({t:'ite',c:{t:'cmp',op:'==',a:i2,b:idx},a:val,b:{t:'read',arr,idx:i2}});}
+ if(e.t==='neg')return{t:'neg',a:substArrayExpr(e.a,arr,idx,val)};
+ if(e.t==='bin')return{t:'bin',op:e.op,a:substArrayExpr(e.a,arr,idx,val),b:substArrayExpr(e.b,arr,idx,val)};
+ if(e.t==='ite')return{t:'ite',c:substArrayAssert(e.c,arr,idx,val),
+   a:substArrayExpr(e.a,arr,idx,val),b:substArrayExpr(e.b,arr,idx,val)};
+ return e;}
+function substArrayAssert(a,arr,idx,val){
+ if(a.t==='cmp')return{t:'cmp',op:a.op,a:substArrayExpr(a.a,arr,idx,val),b:substArrayExpr(a.b,arr,idx,val)};
+ if(a.t==='not')return{t:'not',a:substArrayAssert(a.a,arr,idx,val)};
+ if(a.t==='forall')return{t:'forall',var:a.var,body:substArrayAssert(a.body,arr,idx,val)};
+ if(a.a&&a.b)return{t:a.t,a:substArrayAssert(a.a,arr,idx,val),b:substArrayAssert(a.b,arr,idx,val)};
+ return a;}
+function constVal(e){if(e.t==='num')return e.v;
+ if(e.t==='neg'){const v=constVal(e.a);return v===null?null:-v;}
+ if(e.t==='bin'){const x=constVal(e.a),y=constVal(e.b);if(x===null||y===null)return null;
+   if(e.op==='+')return x+y;if(e.op==='-')return x-y;if(e.op==='*')return x*y;
+   if(e.op==='/')return y===0?null:Math.trunc(x/y);if(e.op==='%')return y===0?null:x%y;}
+ return null;}
+function simplifyExpr(e){const v=constVal(e);if(v!==null)return{t:'num',v};
+ if(e.t==='ite'){const c=simplifyAssert(e.c);
+   if(c.t==='true')return simplifyExpr(e.a);if(c.t==='false')return simplifyExpr(e.b);
+   return{t:'ite',c,a:simplifyExpr(e.a),b:simplifyExpr(e.b)};}
+ if(e.t==='bin')return{t:'bin',op:e.op,a:simplifyExpr(e.a),b:simplifyExpr(e.b)};
+ if(e.t==='neg')return{t:'neg',a:simplifyExpr(e.a)};
+ if(e.t==='read')return{t:'read',arr:e.arr,idx:simplifyExpr(e.idx)};
+ return e;}
+function simplifyAssert(a){
+ if(a.t==='cmp'){const x=constVal(a.a),y=constVal(a.b);
+   if(x!==null&&y!==null){const r={'==':x===y,'!=':x!==y,'<':x<y,'<=':x<=y,'>':x>y,'>=':x>=y}[a.op];
+     return{t:r?'true':'false'};}
+   if(pe(simplifyExpr(a.a))===pe(simplifyExpr(a.b)))
+     return{t:['==','<=','>='].includes(a.op)?'true':'false'};
+   return{t:'cmp',op:a.op,a:simplifyExpr(a.a),b:simplifyExpr(a.b)};}
+ if(a.t==='not'){const b=simplifyAssert(a.a);
+   if(b.t==='true')return{t:'false'};if(b.t==='false')return{t:'true'};return{t:'not',a:b};}
+ if(a.t==='and'||a.t==='or'||a.t==='imp'){const x=simplifyAssert(a.a),y=simplifyAssert(a.b);
+   if(a.t==='and'){if(x.t==='false'||y.t==='false')return{t:'false'};
+     if(x.t==='true')return y;if(y.t==='true')return x;}
+   if(a.t==='or'){if(x.t==='true'||y.t==='true')return{t:'true'};
+     if(x.t==='false')return y;if(y.t==='false')return x;}
+   if(a.t==='imp'){if(x.t==='false'||y.t==='true')return{t:'true'};
+     if(x.t==='true')return y;if(y.t==='false')return simplifyAssert({t:'not',a:x});}
+   return{t:a.t,a:x,b:y};}
+ if(a.t==='forall')return{t:'forall',var:a.var,body:simplifyAssert(a.body)};
+ return a;}
+/* ===== WP generation ===== */
+function wp(stmt,post,vcs){
+ switch(stmt.t){
+  case 'skip':return post;
+  case 'assign':return simplifyAssert(substAssert(post,stmt.name,stmt.e));
+  case 'astore':return simplifyAssert(substArrayAssert(post,stmt.arr,stmt.idx,stmt.e));
+  case 'assert':return simplifyAssert({t:'and',a:stmt.a,b:post});
+  case 'seq':{let q=post;for(let i=stmt.body.length-1;i>=0;i--)q=wp(stmt.body[i],q,vcs);return q;}
+  case 'if':return simplifyAssert({t:'and',
+    a:{t:'imp',a:stmt.c,b:wp(stmt.then,post,vcs)},
+    b:{t:'imp',a:{t:'not',a:stmt.c},b:wp(stmt.else,post,vcs)}});
+  case 'while':{if(!stmt.inv){vcs.push({label:'迴圈缺少不變量',formula:{t:'unknown',why:'while 未提供 invariant'}});
+      return{t:'unknown',why:'while 未提供 invariant'};}
+    const bodyWp=wp(stmt.body,stmt.inv,vcs);
+    vcs.push({label:'不變量保持 (invariant ∧ 條件 → wp(迴圈體, invariant))',
+      formula:simplifyAssert({t:'imp',a:{t:'and',a:stmt.inv,b:stmt.c},b:bodyWp})});
+    vcs.push({label:'離開迴圈 (invariant ∧ ¬條件 → 後置條件)',
+      formula:simplifyAssert({t:'imp',a:{t:'and',a:stmt.inv,b:{t:'not',a:stmt.c}},b:post})});
+    return stmt.inv;}
+  default:throw new Error('未知敘述 '+stmt.t);}}
+/* ===== arithmetic prover: DNF + Fourier-Motzkin ===== */
+function linearize(e){ /* -> {coeffs:Map, k} meaning sum coeff*atom + k ; atoms are opaque keys */
+ if(e.t==='num')return{c:new Map(),k:e.v};
+ if(e.t==='var')return{c:new Map([[e.name,1]]),k:0};
+ if(e.t==='neg'){const a=linearize(e.a);const c=new Map();a.c.forEach((v,key)=>c.set(key,-v));return{c,k:-a.k};}
+ if(e.t==='bin'&&(e.op==='+'||e.op==='-')){const a=linearize(e.a),b=linearize(e.b);
+   const s=e.op==='+'?1:-1;const c=new Map(a.c);
+   b.c.forEach((v,key)=>c.set(key,(c.get(key)||0)+s*v));
+   c.forEach((v,key)=>{if(v===0)c.delete(key);});return{c,k:a.k+s*b.k};}
+ if(e.t==='bin'&&e.op==='*'){const x=constVal(e.a),y=constVal(e.b);
+   if(x!==null){const b=linearize(e.b);const c=new Map();b.c.forEach((v,key)=>c.set(key,v*x));
+     c.forEach((v,key)=>{if(v===0)c.delete(key);});return{c,k:b.k*x};}
+   if(y!==null)return linearize({t:'bin',op:'*',a:e.b,b:e.a});}
+ return{c:new Map([[pe(simplifyExpr(e)),1]]),k:0};} /* nonlinear / read / ite: opaque atom */
+/* constraint: {c:Map, rhs} meaning sum c*atom <= rhs */
+function cmpConstraints(a){const L=linearize(a.a),R=linearize(a.b);
+ const c=new Map(L.c);R.c.forEach((v,k)=>c.set(k,(c.get(k)||0)-v));
+ c.forEach((v,k)=>{if(v===0)c.delete(k);});
+ const d=R.k-L.k; /* expr = sum c + (L.k-R.k) ; sum c <= R.k-L.k = d  <=> a<=b */
+ const neg=()=>{const n=new Map();c.forEach((v,k)=>n.set(k,-v));return n;};
+ switch(a.op){
+  case '<=':return[[{c,rhs:d}]];
+  case '<':return[[{c,rhs:d-1}]];            /* integer tightening */
+  case '>=':return[[{c:neg(),rhs:-d}]];
+  case '>':return[[{c:neg(),rhs:-d-1}]];
+  case '==':return[[{c,rhs:d},{c:neg(),rhs:-d}]];
+  case '!=':return[[{c,rhs:d-1}],[{c:neg(),rhs:-d-1}]];
+  default:throw new Error('未知比較 '+a.op);}}
+function dnf(a,negated){ /* list of conjunctions (each list of constraints); null = cannot handle */
+ a=simplifyAssert(a);
+ if(a.t==='unknown'||a.t==='forall')return null;
+ if(a.t==='true')return negated?[]:[[]];
+ if(a.t==='false')return negated?[[]]:[];
+ if(a.t==='not')return dnf(a.a,!negated);
+ if(a.t==='and'||a.t==='or'||a.t==='imp'){
+   let x,y,op=a.t;
+   if(op==='imp'){x=dnf(a.a,!negated);y=dnf(a.b,negated);op='or';}
+   else{x=dnf(a.a,negated);y=dnf(a.b,negated);}
+   if(x===null||y===null)return null;
+   const conj=(op==='and')!==negated;
+   if(conj){const out=[];for(const p of x)for(const q of y){out.push(p.concat(q));
+       if(out.length>256)return null;}return out;}
+   const out=x.concat(y);return out.length>256?null:out;}
+ if(a.t==='cmp'){if(!negated)return cmpConstraints(a);
+   const flip={'<':'>=','<=':'>','>':'<=','>=':'<','==':'!=','!=':'=='}[a.op];
+   return cmpConstraints({t:'cmp',op:flip,a:a.a,b:a.b});}
+ return null;}
+function feasible(cons){ /* Fourier-Motzkin over rationals */
+ let cs=cons.map(c=>({c:new Map(c.c),rhs:c.rhs}));
+ const vars=new Set();cs.forEach(c=>c.c.forEach((v,k)=>{if(v!==0)vars.add(k);}));
+ for(const v of vars){const pos=[],negC=[],zero=[];
+   for(const c of cs){const a=c.c.get(v)||0;
+     if(a>0)pos.push(c);else if(a<0)negC.push(c);else zero.push(c);}
+   const out=zero.slice();
+   for(const p of pos)for(const n of negC){
+     const ap=p.c.get(v),an=n.c.get(v); /* ap>0, an<0: combine (-an)*p + ap*n */
+     const c=new Map();const keys=new Set([...p.c.keys(),...n.c.keys()]);
+     keys.forEach(k=>{if(k===v)return;const val=(-an)*(p.c.get(k)||0)+ap*(n.c.get(k)||0);
+       if(val!==0)c.set(k,val);});
+     out.push({c,rhs:(-an)*p.rhs+ap*n.rhs});}
+   cs=out;if(cs.length>4000)return true; /* give up: claim feasible (unknown) */}
+ return cs.every(c=>0<=c.rhs+1e-9);}
+function collectVars(a,set){set=set||new Set();
+ const walkE=e=>{if(e.t==='var')set.add(e.name);
+   if(e.t==='read')walkE(e.idx);if(e.t==='neg')walkE(e.a);
+   if(e.t==='bin'){walkE(e.a);walkE(e.b);}
+   if(e.t==='ite'){walkA(e.c);walkE(e.a);walkE(e.b);}};
+ const walkA=x=>{if(x.t==='cmp'){walkE(x.a);walkE(x.b);}
+   else if(x.t==='not')walkA(x.a);
+   else if(x.t==='forall'){const inner=new Set();collectVars(x.body,inner);
+     inner.forEach(v=>{if(v!==x.var)set.add(v);});}
+   else if(x.a&&x.b){walkA(x.a);walkA(x.b);}};
+ walkA(a);return set;}
+function evalExpr(e,env){switch(e.t){case 'num':return e.v;
+ case 'var':if(!(e.name in env.vars))throw new Error('未定義變數 '+e.name);return env.vars[e.name];
+ case 'read':{const a=env.arrays[e.arr];if(!a)throw new Error('未定義陣列 '+e.arr);
+   const i=evalExpr(e.idx,env);if(i<0||i>=a.length)throw new Error('陣列索引越界 '+e.arr+'['+i+']');return a[i];}
+ case 'neg':return -evalExpr(e.a,env);
+ case 'ite':return evalAssert(e.c,env)?evalExpr(e.a,env):evalExpr(e.b,env);
+ case 'bin':{const x=evalExpr(e.a,env),y=evalExpr(e.b,env);
+   if(e.op==='+')return x+y;if(e.op==='-')return x-y;if(e.op==='*')return x*y;
+   if(e.op==='/'){if(y===0)throw new Error('除以零');return Math.trunc(x/y);}
+   if(e.op==='%'){if(y===0)throw new Error('除以零');return x%y;}}
+ default:throw new Error('無法求值');}}
+function evalAssert(a,env){switch(a.t){case 'true':return true;case 'false':return false;
+ case 'cmp':{const x=evalExpr(a.a,env),y=evalExpr(a.b,env);
+   return{'==':x===y,'!=':x!==y,'<':x<y,'<=':x<=y,'>':x>y,'>=':x>=y}[a.op];}
+ case 'not':return !evalAssert(a.a,env);
+ case 'and':return evalAssert(a.a,env)&&evalAssert(a.b,env);
+ case 'or':return evalAssert(a.a,env)||evalAssert(a.b,env);
+ case 'imp':return !evalAssert(a.a,env)||evalAssert(a.b,env);
+ case 'forall':{const lens=Object.values(env.arrays).map(x=>x.length);
+   const hi=lens.length?Math.max(...lens):10;
+   for(let i=0;i<hi;i++){const e2={vars:Object.assign({},env.vars,{[a.var]:i}),arrays:env.arrays};
+     if(!evalAssert(a.body,e2))return false;}return true;}
+ default:throw new Error('無法求值斷言 '+a.t);}}
+function findCounterexample(a){const vars=[...collectVars(a)];
+ if(vars.length>5)return null;
+ const range=[];for(let v=-3;v<=12;v++)range.push(v);
+ const env={vars:{},arrays:{}};
+ function rec(i){if(i===vars.length){try{return evalAssert(a,env)?null:Object.assign({},env.vars);}
+    catch(e){return null;}}
+   for(const v of range){env.vars[vars[i]]=v;const r=rec(i+1);if(r)return r;}return null;}
+ return rec(0);}
+function proveAssertion(a){a=simplifyAssert(a);
+ if(a.t==='true')return{status:'proved'};
+ if(a.t==='false')return{status:'refuted',counterexample:{}};
+ const neg=dnf(a,true);
+ if(neg===null)return{status:'unknown',why:'含 量詞 / 未知 / DNF 太大，超出證明器能力'};
+ if(neg.every(cons=>!feasible(cons)))return{status:'proved'};
+ const ce=findCounterexample(a);
+ if(ce)return{status:'refuted',counterexample:ce};
+ return{status:'unknown',why:'否定式在有理數上可行但找不到小整數反例（可能需要非線性/整數推理）'};}
+function analyze(preStr,codeStr,postStr){const pre=parseAssertion(preStr),post=parseAssertion(postStr);
+ const prog=parseProgram(codeStr);const vcs=[];
+ const w=wp(prog,post,vcs);
+ const all=[{label:'主 VC (P → wp(程式, Q)，含不變量建立)',
+   formula:simplifyAssert({t:'imp',a:pre,b:w})}].concat(vcs);
+ all.forEach(v=>{v.text=pa(v.formula);const r=proveAssertion(v.formula);
+   v.status=r.status;v.why=r.why||null;v.counterexample=r.counterexample||null;});
+ return{wp:w,wpText:pa(w),vcs:all,allProved:all.every(v=>v.status==='proved')};}
+/* ===== interpreter ===== */
+function runProgram(codeStr,init,maxSteps){const prog=typeof codeStr==='string'?parseProgram(codeStr):codeStr;
+ const env={vars:Object.assign({},(init&&init.vars)||{}),
+   arrays:{}};Object.entries((init&&init.arrays)||{}).forEach(([k,v])=>env.arrays[k]=v.slice());
+ maxSteps=maxSteps||10000;let steps=0;const trace=[];
+ const snap=label=>trace.push({label,vars:Object.assign({},env.vars),
+   arrays:JSON.parse(JSON.stringify(env.arrays))});
+ snap('初始');
+ function exec(s){if(++steps>maxSteps)throw new Error('步數超過上限 '+maxSteps+'（可能不終止）');
+  switch(s.t){
+   case 'skip':return;
+   case 'assign':env.vars[s.name]=evalExpr(s.e,env);snap(s.name+' := '+pe(s.e));return;
+   case 'astore':{const a=env.arrays[s.arr];if(!a)throw new Error('未定義陣列 '+s.arr);
+     const i=evalExpr(s.idx,env);if(i<0||i>=a.length)throw new Error('陣列索引越界 '+s.arr+'['+i+']');
+     a[i]=evalExpr(s.e,env);snap(s.arr+'['+i+'] := '+pe(s.e));return;}
+   case 'assert':if(!evalAssert(s.a,env))throw new Error('assert 失敗：'+pa(s.a));snap('assert '+pa(s.a));return;
+   case 'seq':s.body.forEach(exec);return;
+   case 'if':exec(evalAssert(s.c,env)?s.then:s.else);return;
+   case 'while':while(evalAssert(s.c,env)){if(++steps>maxSteps)throw new Error('步數超過上限 '+maxSteps+'（可能不終止）');
+       if(s.inv&&!evalAssert(s.inv,env))throw new Error('迴圈不變量在迭代中被違反：'+pa(s.inv));
+       exec(s.body);}
+     if(s.inv&&!evalAssert(s.inv,env))throw new Error('離開迴圈時不變量不成立：'+pa(s.inv));return;
+   default:throw new Error('未知敘述');}}
+ try{exec(prog);return{ok:true,env,trace,steps};}
+ catch(e){return{ok:false,error:e.message,env,trace,steps};}}
+function parseInit(s){const vars={},arrays={};s=String(s).trim();if(!s)return{vars,arrays};
+ /* split on commas not inside [] */
+ const parts=[];let depth=0,cur='';
+ for(const ch of s){if(ch==='[')depth++;if(ch===']')depth--;
+   if(ch===','&&depth===0){parts.push(cur);cur='';}else cur+=ch;}
+ if(cur.trim())parts.push(cur);
+ for(const p of parts){const m=p.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$/);
+   if(!m)throw new Error('初始狀態格式錯誤: '+p);
+   if(m[2].startsWith('['))arrays[m[1]]=m[2].slice(1,-1).split(',').filter(x=>x.trim()!=='').map(x=>parseInt(x,10));
+   else vars[m[1]]=parseInt(m[2],10);}
+ return{vars,arrays};}
+/* ===== examples ===== */
+const EXAMPLES=[
+ {id:'swap',title:'交換 x,y',pre:'x == 3 && y == 7',post:'x == 7 && y == 3',init:'x=3, y=7',
+  code:'t := x;\nx := y;\ny := t'},
+ {id:'max',title:'最大值',pre:'true',post:'m >= x && m >= y && (m == x || m == y)',init:'x=3, y=7',
+  code:'if x >= y then\n  m := x\nelse\n  m := y\nend'},
+ {id:'count',title:'迴圈計數到 n',pre:'n >= 0',post:'x == n',init:'n=5',
+  code:'x := 0;\nwhile x < n invariant {x <= n && n >= 0} do\n  x := x + 1\nend'},
+ {id:'countdown',title:'倒數與 assert',pre:'x >= 0',post:'x == 0',init:'x=4',
+  code:'while x > 0 invariant {x >= 0} do\n  assert {x >= 1};\n  x := x - 1\nend'},
+ {id:'array-point',title:'陣列定點更新',pre:'a[0] == 5',post:'a[1] == 7 && a[0] == 5',init:'a=[5,1,4]',
+  code:'a[1] := 7'},
+ {id:'sum',title:'求和（非線性不變量→未知）',pre:'n >= 0',post:'2 * s == n * n + n',init:'n=5',
+  code:'i := 0;\ns := 0;\nwhile i < n invariant {2 * s == i * i + i && i <= n} do\n  i := i + 1;\n  s := s + i\nend'},
+ {id:'buggy-max',title:'寫錯的最大值（被反駁）',pre:'true',post:'m >= x && m >= y',init:'x=3, y=7',
+  code:'if x >= y then\n  m := x\nelse\n  m := x\nend'}
+];
+/* ===== UI ===== */
+const $=id=>document.getElementById(id);
+function loadExample(ex){$('pre').value=ex.pre;$('code').value=ex.code;$('post').value=ex.post;$('init').value=ex.init;
+ $('wpOut').textContent='範例：'+ex.title+'。按「產生 WP 與 VC 並證明」。';$('vcs').innerHTML='';}
+EXAMPLES.forEach(ex=>{const b=document.createElement('button');b.className='chip';b.textContent=ex.title;
+ b.onclick=()=>loadExample(ex);$('examples').appendChild(b);});
+$('btnAnalyze').onclick=()=>{try{const r=analyze($('pre').value,$('code').value,$('post').value);
+ $('wpOut').innerHTML='wp(程式, Q) = <b>'+r.wpText+'</b>\n'+
+   (r.allProved?'<span class="ok">全部 VC 證明完成 ✓（部分正確性成立）</span>'
+    :'<span class="warn">尚有 VC 未證明，見下（未知 ≠ 錯誤；被反駁 = 規格或程式真的有問題）</span>');
+ $('vcs').innerHTML=r.vcs.map(v=>'<div class="vc '+v.status+'"><span class="badge">'+
+   {proved:'✓ 已證明',refuted:'✗ 被反駁',unknown:'? 未知'}[v.status]+'</span> '+v.label+'<br>'+v.text+
+   (v.counterexample&&Object.keys(v.counterexample).length?'<br>反例：'+
+     Object.entries(v.counterexample).map(([k,x])=>k+'='+x).join(', '):'')+
+   (v.why?'<br><span class="mut">'+v.why+'</span>':'')+'</div>').join('');
+ }catch(e){$('wpOut').innerHTML='<span class="bad">錯誤：'+e.message+'</span>';$('vcs').innerHTML='';}};
+function drawTrace(trace){const cv=$('traceCanvas');if(!cv||!cv.getContext)return;const ctx=cv.getContext('2d');if(!ctx)return;
+ ctx.clearRect(0,0,cv.width,cv.height);ctx.font='13px ui-monospace,monospace';
+ const vars=[...new Set(trace.flatMap(t=>Object.keys(t.vars)))];
+ if(!vars.length||trace.length<2){ctx.fillStyle='#a7abd0';ctx.fillText('（無純量變數軌跡）',16,30);return;}
+ const vals=trace.flatMap(t=>vars.map(v=>t.vars[v]).filter(v=>v!==undefined));
+ let lo=Math.min(0,...vals),hi=Math.max(1,...vals);if(hi===lo)hi=lo+1;
+ const X=i=>50+i*(cv.width-80)/Math.max(1,trace.length-1);
+ const Y=v=>cv.height-35-(v-lo)*(cv.height-70)/(hi-lo);
+ ctx.strokeStyle='#2e3357';ctx.beginPath();ctx.moveTo(50,Y(0));ctx.lineTo(cv.width-30,Y(0));ctx.stroke();
+ ctx.fillStyle='#a7abd0';ctx.fillText(String(hi),8,Y(hi)+4);ctx.fillText(String(lo),8,Y(lo)+4);
+ const colors=['#7dd3fc','#fbbf24','#34d399','#fb7185','#c084fc','#f97316'];
+ vars.forEach((v,vi)=>{ctx.strokeStyle=colors[vi%colors.length];ctx.fillStyle=colors[vi%colors.length];
+   ctx.beginPath();let started=false;
+   trace.forEach((t,i)=>{if(t.vars[v]===undefined)return;
+     if(!started){ctx.moveTo(X(i),Y(t.vars[v]));started=true;}else ctx.lineTo(X(i),Y(t.vars[v]));});
+   ctx.stroke();ctx.fillText(v,56+vi*70,20);});}
+$('btnRun').onclick=()=>{try{const init=parseInit($('init').value);
+ const r=runProgram($('code').value,init);
+ const rows=r.trace.map((t,i)=>'<tr><td>'+i+'</td><td>'+t.label+'</td><td>'+
+   Object.entries(t.vars).map(([k,v])=>k+'='+v).join(', ')+
+   Object.entries(t.arrays).map(([k,v])=>' '+k+'=['+v.join(',')+']').join('')+'</td></tr>').join('');
+ let verdict='';
+ try{const pre=parseAssertion($('pre').value),post=parseAssertion($('post').value);
+   const preOk=evalAssert(pre,{vars:init.vars,arrays:init.arrays});
+   const postOk=r.ok&&evalAssert(post,r.env);
+   verdict='\n前置條件在初始狀態：'+(preOk?'成立':'不成立')+'；後置條件在結束狀態：'+(r.ok?(postOk?'成立':'不成立'):'（未正常結束）');
+ }catch(e){verdict='\n（規格求值失敗：'+e.message+'）';}
+ $('runOut').innerHTML=(r.ok?'<span class="ok">執行完成 ✓</span>':'<span class="bad">執行錯誤：'+r.error+'</span>')+
+   verdict+'\n<table><tr><th>#</th><th>步驟</th><th>狀態</th></tr>'+rows+'</table>';
+ drawTrace(r.trace);
+ }catch(e){$('runOut').innerHTML='<span class="bad">錯誤：'+e.message+'</span>';}};
+loadExample(EXAMPLES[2]);
+window.__app={parseProgram,parseAssertion,parseExpr,prettyExpr:pe,prettyAssert:pa,wp,analyze,
+ proveAssertion,runProgram,parseInit,evalExpr,evalAssert,simplifyAssert,substAssert,EXAMPLES,feasible,dnf};
+</script>
+</body>
+</html>
